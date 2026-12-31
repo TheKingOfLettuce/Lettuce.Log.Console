@@ -1,5 +1,6 @@
 using Lettuce.Log.Core;
 using System;
+using System.Runtime.ExceptionServices;
 using System.Threading.Channels;
 using System.Threading.Tasks;
 
@@ -37,10 +38,30 @@ namespace Lettuce.Log.Console {
         }
 
         private async Task ConsumerLoop() {
+            Exception? firstError = null;
             await foreach(ConsoleLogEntry logEntry in _logChannel.Reader.ReadAllAsync()) {
-                ConsoleColor oldColor = System.Console.ForegroundColor;
+                // a failed write should not stop later logs from being written
+                try {
+                    WriteEntry(logEntry);
+                }
+                catch (Exception ex) {
+                    firstError ??= ex;
+                }
+            }
+
+            // surfaces through Dispose, so the logger can report it
+            if (firstError != null) {
+                ExceptionDispatchInfo.Capture(firstError).Throw();
+            }
+        }
+
+        private static void WriteEntry(ConsoleLogEntry logEntry) {
+            ConsoleColor oldColor = System.Console.ForegroundColor;
+            try {
                 System.Console.ForegroundColor = GetConsoleColor(logEntry.LogLevel);
                 System.Console.WriteLine(logEntry.Message);
+            }
+            finally {
                 System.Console.ForegroundColor = oldColor;
             }
         }
